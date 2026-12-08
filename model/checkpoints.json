@@ -1,0 +1,32 @@
+{
+  "model": {
+    "path": "model/da2_metric_hypersim_vits.onnx",
+    "url": "https://huggingface.co/CodeChefJeff/depth2depth-vits-hypersim/resolve/c7f42ff8331a5eb77521a234858cdd93252badc3/da2_metric_hypersim_vits.onnx",
+    "size": 101177651,
+    "sha256": "beaeaeacdb66fc067fc82dd30463b255549367dc251d6cdff3db31bc3edf0750"
+  },
+  "model-fixed": {
+    "path": "model/depth-anything-v2-metric-small-indoor.onnx",
+    "url": "https://huggingface.co/kornia/depth-anything/resolve/86f40563e7e87a0839be758988aa804930409a61/depth-anything-v2-metric-small-indoor.onnx",
+    "size": 99774771,
+    "sha256": "50dbcac7a6d667e365a3ceffdf51cc497aa5e06b6d2c1d5824c252640fbf5bf3"
+  },
+  "moge2": {
+    "path": "model/moge2_vits.onnx",
+    "url": "https://huggingface.co/Ruicheng/moge-2-vits-normal-onnx/resolve/e50ffda41565591092adea54c6ac83d6212e1e23/model.onnx",
+    "size": 140852051,
+    "sha256": "24eacb5dc7a2c54c7bc98f7de085ffbed79ad006ea5b664c2c2cdc02ff3a52f0"
+  },
+  "lama": {
+    "path": "model/lama_512.onnx",
+    "url": "https://huggingface.co/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx",
+    "size": 92591623,
+    "sha256": "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2"
+  },
+  "model-int8": {
+    "path": "model/da2_metric_hypersim_vits_int8.onnx",
+    "url": "",
+    "size": 37485340,
+    "sha256": "8b4f32541bd1b2c3f6435012bd5f92e7a90b6ce1f4678df3ba64e8fc84da087d"
+  }
+}

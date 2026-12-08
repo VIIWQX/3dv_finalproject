@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -19,31 +20,20 @@ class Asset:
     size: int
     sha256: str
 
+    def local_path(self, root):
+        path = root / self.path
+        legacy = root / "weights" / path.name
+        return legacy if not path.exists() and legacy.is_file() else path
 
-FIXED_MODEL = Asset(
-    "weights/depth-anything-v2-metric-small-indoor.onnx",
-    f"{HF}/kornia/depth-anything/resolve/86f40563e7e87a0839be758988aa804930409a61/depth-anything-v2-metric-small-indoor.onnx",
-    99774771, "50dbcac7a6d667e365a3ceffdf51cc497aa5e06b6d2c1d5824c252640fbf5bf3",
-)
-MODEL = Asset(
-    "weights/da2_metric_hypersim_vits.onnx",
-    f"{HF}/CodeChefJeff/depth2depth-vits-hypersim/resolve/c7f42ff8331a5eb77521a234858cdd93252badc3/da2_metric_hypersim_vits.onnx",
-    101177651, "beaeaeacdb66fc067fc82dd30463b255549367dc251d6cdff3db31bc3edf0750",
-)
-MODEL_INT8 = Asset(
-    "weights/da2_metric_hypersim_vits_int8.onnx", "",
-    37485340, "8b4f32541bd1b2c3f6435012bd5f92e7a90b6ce1f4678df3ba64e8fc84da087d",
-)
-MOGE2 = Asset(
-    "weights/moge2_vits.onnx",
-    f"{HF}/Ruicheng/moge-2-vits-normal-onnx/resolve/e50ffda41565591092adea54c6ac83d6212e1e23/model.onnx",
-    140852051, "24eacb5dc7a2c54c7bc98f7de085ffbed79ad006ea5b664c2c2cdc02ff3a52f0",
-)
-LAMA = Asset(
-    "weights/lama_512.onnx",
-    f"{HF}/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx",
-    92591623, "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2",
-)
+
+CHECKPOINTS = {
+    name: Asset(**spec)
+    for name, spec in json.loads((ROOT / "model" / "checkpoints.json").read_text(encoding="utf-8")).items()
+}
+MODEL = CHECKPOINTS["model"]
+MODEL_INT8 = CHECKPOINTS["model-int8"]
+MOGE2 = CHECKPOINTS["moge2"]
+LAMA = CHECKPOINTS["lama"]
 
 
 def sha256(path):
@@ -59,9 +49,10 @@ def verified(path, asset):
 
 
 def fetch(asset, root, hf_base):
+    existing = asset.local_path(root)
+    if verified(existing, asset):
+        return existing
     local = root / asset.path
-    if verified(local, asset):
-        return local
     local.parent.mkdir(parents=True, exist_ok=True)
     partial = local.with_suffix(local.suffix + ".part")
     url = hf_base + asset.url[len(HF):] if asset.url.startswith(HF + "/") else asset.url
@@ -82,23 +73,22 @@ def fetch(asset, root, hf_base):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m scene3d assets", description=__doc__)
-    parser.add_argument("group", choices=("model", "model-fixed", "moge2", "lama"))
+    parser.add_argument("group", choices=[name for name, asset in CHECKPOINTS.items() if asset.url])
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--hf-base", default=HF, help="Optional Hugging Face mirror URL")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args(argv)
-    assets = {"model": (MODEL,), "model-fixed": (FIXED_MODEL,), "moge2": (MOGE2,), "lama": (LAMA,)}[args.group]
-    for asset in assets:
-        try:
-            if args.verify_only:
-                path = args.root / asset.path
-                if not verified(path, asset):
-                    raise RuntimeError(f"Missing or invalid required file {path}")
-            else:
-                path = fetch(asset, args.root, args.hf_base.rstrip("/"))
-        except (OSError, subprocess.CalledProcessError, RuntimeError) as error:
-            parser.error(str(error))
-        print(f"Verified {path} ({asset.size:,} bytes)", flush=True)
+    asset = CHECKPOINTS[args.group]
+    try:
+        if args.verify_only:
+            path = asset.local_path(args.root)
+            if not verified(path, asset):
+                raise RuntimeError(f"Missing or invalid required file {path}")
+        else:
+            path = fetch(asset, args.root, args.hf_base.rstrip("/"))
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as error:
+        parser.error(str(error))
+    print(f"Verified {path} ({asset.size:,} bytes)", flush=True)
 
 
 def quantize(argv=None):
@@ -112,7 +102,7 @@ def quantize(argv=None):
     except ImportError as error:
         parser.error(f"Install onnx==1.18.0 before converting the model. {error}")
 
-    source = ROOT / MODEL.path
+    source = MODEL.local_path(ROOT)
     if not verified(source, MODEL):
         parser.error("The source checkpoint is missing or has a different hash")
     if args.output.resolve() == source.resolve():

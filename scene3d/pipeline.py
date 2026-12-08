@@ -16,7 +16,6 @@ from .models import LAMA, MODEL, MOGE2, ROOT, verified
 from .rendering import cropped, render, write_glb, write_video, write_viewer
 
 
-DEFAULT_MODEL = ROOT / MODEL.path
 EDGE_LOG = 0.055
 BASELINE = 0.07
 MAX_BAND = 18
@@ -116,7 +115,7 @@ def main(argv=None):
     parser.add_argument("--texture-prior", type=Path, help="Optional appearance checkpoint path")
     args = parser.parse_args(argv)
     use_moge = args.backend == "moge2"
-    model_path = args.model or (ROOT / MOGE2.path if use_moge else DEFAULT_MODEL)
+    model_path = args.model or (MOGE2 if use_moge else MODEL).local_path(ROOT)
     geometry = args.geometry or ("normal-planar" if use_moge else "planar")
     if geometry == "normal-planar" and not use_moge:
         parser.error("--geometry normal-planar requires --backend moge2")
@@ -129,7 +128,8 @@ def main(argv=None):
     use_completion = args.complete_background and args.baseline > 0
     if args.texture_prior is not None and not use_completion:
         parser.error("--texture-prior requires --complete-background and a positive baseline")
-    if use_completion and not verified(ROOT / LAMA.path, LAMA):
+    lama_path = LAMA.local_path(ROOT)
+    if use_completion and not verified(lama_path, LAMA):
         parser.error("Missing or unverified LaMa model. Run python -m scene3d assets lama.")
     if use_moge and not 200 <= args.moge_tokens <= 2500:
         parser.error("--moge-tokens must be in [200, 2500]")
@@ -184,7 +184,7 @@ def main(argv=None):
             from .completion import LaMa, TexturePrior, complete_scene
 
             anchor_reach = min(.18, args.baseline * (0.10 / BASELINE))
-            inpaint = LaMa(ROOT / LAMA.path, threads=args.threads)
+            inpaint = LaMa(lama_path, threads=args.threads)
             prior = TexturePrior.load(args.texture_prior) if args.texture_prior else None
             layers = complete_scene(layers, camera, image.size, anchor_reach, inpaint, args.grid, prior)
     except (OSError, ValueError, KeyError) as error:

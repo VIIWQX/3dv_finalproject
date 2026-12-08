@@ -1,0 +1,26 @@
+[
+  {
+    "id": "nyu0130",
+    "dataset": "NYU Depth V2",
+    "test_split_row_zero_based": 130,
+    "nyu_labeled_frame_id_one_based": 327,
+    "scene": "classroom_0023",
+    "scene_type": "classroom",
+    "input": "data/nyu0130/input.jpg",
+    "result": "results/nyu0130/scene.glb",
+    "object_groups": 9,
+    "method": "single-image depth cues aligned to curated furniture footprints; rounded procedural parts with source-color sampling and selected face textures"
+  },
+  {
+    "id": "nyu0173",
+    "dataset": "NYU Depth V2",
+    "test_split_row_zero_based": 173,
+    "nyu_labeled_frame_id_one_based": 443,
+    "scene": "playroom_0007",
+    "scene_type": "playroom",
+    "input": "data/nyu0173/input.jpg",
+    "result": "results/nyu0173/scene.glb",
+    "object_groups": 7,
+    "method": "single-image depth cues aligned to curated furniture footprints; rounded procedural parts with source-color sampling and selected face textures"
+  }
+]
