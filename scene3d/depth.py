@@ -1,14 +1,18 @@
-"""Recover camera-space depth and normals from the MoGe-2 Small ONNX export."""
+"""Metric depth, MoGe point-map calibration, and normal prediction."""
 
 from dataclasses import dataclass
+import json
 
 import numpy as np
 import onnxruntime as ort
+from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
-from geometry import Camera
+from .geometry import Camera
+from .models import sha256
 
 
+DEFAULT_SHORT_EDGE = 336
 DEFAULT_TOKENS = 800
 
 
@@ -112,3 +116,58 @@ class MoGeDepth:
             depth = depth[tuple(nearest)]
         normals = np.where(valid[..., None] & np.isfinite(normals), normals, 0)
         return GeometryPrediction(depth, normals, valid, camera, estimated)
+
+
+def load_metric_scale(calibration_path, model_path, short_edge=DEFAULT_SHORT_EDGE, *, tokens=None):
+    if calibration_path is None:
+        return 1.0
+    calibration = json.loads(calibration_path.read_text())
+    if not isinstance(calibration, dict):
+        raise ValueError("Calibration must contain a JSON object")
+    actual_hash = sha256(model_path)
+    if calibration.get("model_sha256") != actual_hash:
+        raise ValueError("Calibration was fitted for a different model checkpoint")
+    if tokens is not None and calibration.get("moge_tokens") != tokens:
+        raise ValueError("Calibration was fitted at a different MoGe token count")
+    if tokens is None and calibration.get("model_input_short_edge", short_edge) != short_edge:
+        raise ValueError("Calibration was fitted at a different model input size")
+    return float(calibration["metric_scale"])
+
+
+class DepthAnything:
+    def __init__(self, path, threads=2, short_edge=DEFAULT_SHORT_EDGE, metric_scale=1.0):
+        if not 1 <= threads <= 32 or not 56 <= short_edge <= 700:
+            raise ValueError("Expected threads in [1, 32] and model short edge in [56, 700]")
+        if not 0.1 <= metric_scale <= 10:
+            raise ValueError("Metric scale must be between 0.1 and 10")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.inter_op_num_threads = 1
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        self.session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+        self.input = self.session.get_inputs()[0]
+        self.short_edge = short_edge
+        self.metric_scale = metric_scale
+
+    def __call__(self, rgb):
+        height, width = rgb.shape[:2]
+        scale = min(self.short_edge / min(height, width), 896 / max(height, width))
+        target_h = self.input.shape[-2]
+        target_w = self.input.shape[-1]
+        if not isinstance(target_h, int):
+            target_h = max(14, 14 * round(height * scale / 14))
+        if not isinstance(target_w, int):
+            target_w = max(14, 14 * round(width * scale / 14))
+        scaled = Image.fromarray(rgb).resize((target_w, target_h), Image.Resampling.BICUBIC)
+        image = np.asarray(scaled, dtype=np.float32) / 255
+        image -= np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        image /= np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        image = np.ascontiguousarray(image.transpose(2, 0, 1)[None])
+        depth = self.session.run(None, {self.input.name: image})[0].squeeze()
+        if depth.ndim != 2 or not np.isfinite(depth).all() or (depth <= 0).any():
+            raise ValueError("The depth model returned invalid depths")
+        return resize_depth(depth, (width, height)) * self.metric_scale
+
+
+def resize_depth(depth, size):
+    return np.asarray(Image.fromarray(depth.astype(np.float32)).resize(size, Image.Resampling.BILINEAR))

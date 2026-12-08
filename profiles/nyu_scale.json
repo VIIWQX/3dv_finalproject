@@ -1,9 +1,0 @@
-{
-  "metric_scale": 0.7231557527732426,
-  "training_frames": 795,
-  "training_scenes": 249,
-  "model": "da2_metric_hypersim_vits.onnx",
-  "model_input_short_edge": 336,
-  "model_sha256": "beaeaeacdb66fc067fc82dd30463b255549367dc251d6cdff3db31bc3edf0750",
-  "aggregation": "median log ground-truth-to-prediction ratio, balanced by scene"
-}

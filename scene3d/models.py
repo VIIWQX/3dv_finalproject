@@ -1,13 +1,14 @@
-"""Download or verify the pinned model and NYU data files."""
+"""Download or verify pinned reconstruction checkpoints."""
 
 import argparse
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 HF = "https://huggingface.co"
 
 
@@ -42,18 +43,6 @@ LAMA = Asset(
     "weights/lama_512.onnx",
     f"{HF}/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx",
     92591623, "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2",
-)
-NYU_REVISION = "2b4471db5a52a26f2b6e36d1b980dd270b0f97cf"
-NYU_REPO = f"{HF}/datasets/dronefreak/NYUv2/resolve/{NYU_REVISION}/data"
-NYU = (
-    Asset("data/nyuv2_test.parquet", f"{NYU_REPO}/test-00000-of-00001.parquet", 476805827,
-          "9b65aabfb004bd80e0de16b1b9d5fa21a2907ada17730c8988919fef6381e258"),
-    Asset("data/nyuv2_train-00000-of-00002.parquet", f"{NYU_REPO}/train-00000-of-00002.parquet", 289458722,
-          "2a4345f188a7dbcef6df61d6688025aab0202c6566c6ec2d0bd2df69d651c876"),
-    Asset("data/nyuv2_train-00001-of-00002.parquet", f"{NYU_REPO}/train-00001-of-00002.parquet", 291576691,
-          "25515bceba1e2e282fbb51e924ae7f48173abf1de50d8304916d5cb6683037b6"),
-    Asset("data/splits.mat", "https://horatio.cs.nyu.edu/mit/silberman/indoor_seg_sup/splits.mat", 2626,
-          "6e081404491a8bfba2f066beaa9713ef6046f9007aa5f799f2a350506a580cee"),
 )
 
 
@@ -92,13 +81,13 @@ def fetch(asset, root, hf_base):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=("model", "model-fixed", "moge2", "lama", "nyu"))
+    parser = argparse.ArgumentParser(prog="python -m scene3d assets", description=__doc__)
+    parser.add_argument("group", choices=("model", "model-fixed", "moge2", "lama"))
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--hf-base", default=HF, help="Optional Hugging Face mirror URL")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args(argv)
-    assets = {"model": (MODEL,), "model-fixed": (FIXED_MODEL,), "moge2": (MOGE2,), "lama": (LAMA,), "nyu": NYU}[args.group]
+    assets = {"model": (MODEL,), "model-fixed": (FIXED_MODEL,), "moge2": (MOGE2,), "lama": (LAMA,)}[args.group]
     for asset in assets:
         try:
             if args.verify_only:
@@ -112,5 +101,27 @@ def main(argv=None):
         print(f"Verified {path} ({asset.size:,} bytes)", flush=True)
 
 
-if __name__ == "__main__":
-    main()
+def quantize(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m scene3d quantize-model",
+                                     description="Build a compact CPU ONNX checkpoint.")
+    parser.add_argument("--output", type=Path, default=ROOT / MODEL_INT8.path)
+    args = parser.parse_args(argv)
+    try:
+        from onnx import checker
+        from onnxruntime.quantization import QuantType, quantize_dynamic
+    except ImportError as error:
+        parser.error(f"Install onnx==1.18.0 before converting the model. {error}")
+
+    source = ROOT / MODEL.path
+    if not verified(source, MODEL):
+        parser.error("The source checkpoint is missing or has a different hash")
+    if args.output.resolve() == source.resolve():
+        parser.error("Choose a separate output path for the INT8 checkpoint")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".quantize-", dir=args.output.parent) as folder:
+        staged = Path(folder) / "model.onnx"
+        quantize_dynamic(source, staged, per_channel=True, op_types_to_quantize=["MatMul"],
+                         weight_type=QuantType.QInt8, extra_options={"MatMulConstBOnly": True})
+        checker.check_model(staged)
+        staged.replace(args.output)
+    print(f"{sha256(args.output)}  {args.output}")

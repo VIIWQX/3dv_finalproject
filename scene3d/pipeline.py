@@ -8,80 +8,20 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image, ImageOps
 
-from assets import LAMA, MODEL, MOGE2, sha256, verified
-from geometry import Camera, background_layer, triangulate
-from geometry_v2 import planar_background, snap_depth_edges
-from make_viewer import write_viewer
-from moge_depth import DEFAULT_TOKENS, MoGeDepth
-from render import cropped, render, write_glb, write_video
+from .depth import DEFAULT_SHORT_EDGE, DEFAULT_TOKENS, DepthAnything, MoGeDepth, load_metric_scale, resize_depth
+from .geometry import Camera, background_layer, planar_background, snap_depth_edges, triangulate
+from .models import LAMA, MODEL, MOGE2, ROOT, verified
+from .rendering import cropped, render, write_glb, write_video, write_viewer
 
 
-ROOT = Path(__file__).resolve().parent
 DEFAULT_MODEL = ROOT / MODEL.path
-DEFAULT_SHORT_EDGE = 336
 EDGE_LOG = 0.055
 BASELINE = 0.07
 MAX_BAND = 18
 GRID_LONG_EDGE = 384
 GEOMETRY_METHODS = ("planar", "strip")
-
-
-def load_metric_scale(calibration_path, model_path, short_edge=DEFAULT_SHORT_EDGE, *, tokens=None):
-    if calibration_path is None:
-        return 1.0
-    calibration = json.loads(calibration_path.read_text())
-    if not isinstance(calibration, dict):
-        raise ValueError("Calibration must contain a JSON object")
-    actual_hash = sha256(model_path)
-    if calibration.get("model_sha256") != actual_hash:
-        raise ValueError("Calibration was fitted for a different model checkpoint")
-    if tokens is not None and calibration.get("moge_tokens") != tokens:
-        raise ValueError("Calibration was fitted at a different MoGe token count")
-    if tokens is None and calibration.get("model_input_short_edge", short_edge) != short_edge:
-        raise ValueError("Calibration was fitted at a different model input size")
-    return float(calibration["metric_scale"])
-
-
-class DepthAnything:
-    def __init__(self, path, threads=2, short_edge=DEFAULT_SHORT_EDGE, metric_scale=1.0):
-        if not 1 <= threads <= 32 or not 56 <= short_edge <= 700:
-            raise ValueError("Expected threads in [1, 32] and model short edge in [56, 700]")
-        if not 0.1 <= metric_scale <= 10:
-            raise ValueError("Metric scale must be between 0.1 and 10")
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = threads
-        options.inter_op_num_threads = 1
-        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        self.session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
-        self.input = self.session.get_inputs()[0]
-        self.short_edge = short_edge
-        self.metric_scale = metric_scale
-
-    def __call__(self, rgb):
-        height, width = rgb.shape[:2]
-        scale = min(self.short_edge / min(height, width), 896 / max(height, width))
-        target_h = self.input.shape[-2]
-        target_w = self.input.shape[-1]
-        if not isinstance(target_h, int):
-            target_h = max(14, 14 * round(height * scale / 14))
-        if not isinstance(target_w, int):
-            target_w = max(14, 14 * round(width * scale / 14))
-        scaled = Image.fromarray(rgb).resize((target_w, target_h), Image.Resampling.BICUBIC)
-        image = np.asarray(scaled, dtype=np.float32) / 255
-        image -= np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        image /= np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        image = np.ascontiguousarray(image.transpose(2, 0, 1)[None])
-        depth = self.session.run(None, {self.input.name: image})[0].squeeze()
-        if depth.ndim != 2 or not np.isfinite(depth).all() or (depth <= 0).any():
-            raise ValueError("The depth model returned invalid depths")
-        return resize_depth(depth, (width, height)) * self.metric_scale
-
-
-def resize_depth(depth, size):
-    return np.asarray(Image.fromarray(depth.astype(np.float32)).resize(size, Image.Resampling.BILINEAR))
 
 
 def depth_preview(depth, limits=None):
@@ -154,7 +94,7 @@ def write_scene(output, rgb, depth, camera, layers, baseline, video=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m scene3d run", description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--backend", choices=("da2", "moge2"), default="da2")
@@ -173,7 +113,7 @@ def main(argv=None):
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--viewer", action="store_true", help="Write a standalone offline 3D viewer")
     parser.add_argument("--complete-background", action="store_true", help="Bake LaMa-inpainted local 3D patches")
-    parser.add_argument("--texture-prior", nargs="?", const="", help="Use the trained patch-color model, with an optional path")
+    parser.add_argument("--texture-prior", type=Path, help="Optional appearance checkpoint path")
     args = parser.parse_args(argv)
     use_moge = args.backend == "moge2"
     model_path = args.model or (ROOT / MOGE2.path if use_moge else DEFAULT_MODEL)
@@ -190,7 +130,7 @@ def main(argv=None):
     if args.texture_prior is not None and not use_completion:
         parser.error("--texture-prior requires --complete-background and a positive baseline")
     if use_completion and not verified(ROOT / LAMA.path, LAMA):
-        parser.error("Missing or unverified LaMa model. Run project.py assets lama.")
+        parser.error("Missing or unverified LaMa model. Run python -m scene3d assets lama.")
     if use_moge and not 200 <= args.moge_tokens <= 2500:
         parser.error("--moge-tokens must be in [200, 2500]")
     try:
@@ -241,15 +181,11 @@ def main(argv=None):
         layers = build_scene(rgb, depth, camera, grid_long_edge=args.grid, baseline=args.baseline,
                              geometry=geometry, **geometry_inputs)
         if use_completion:
-            from complete_background import LaMa, complete_scene
+            from .completion import LaMa, TexturePrior, complete_scene
 
             anchor_reach = min(.18, args.baseline * (0.10 / BASELINE))
             inpaint = LaMa(ROOT / LAMA.path, threads=args.threads)
-            prior = None
-            if args.texture_prior is not None:
-                from texture_prior import CHECKPOINT, TexturePrior
-
-                prior = TexturePrior.load(Path(args.texture_prior) if args.texture_prior else CHECKPOINT)
+            prior = TexturePrior.load(args.texture_prior) if args.texture_prior else None
             layers = complete_scene(layers, camera, image.size, anchor_reach, inpaint, args.grid, prior)
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
@@ -282,7 +218,3 @@ def main(argv=None):
         (staged / "scene.json").write_text(json.dumps(record, indent=2) + "\n")
         (staged / "scene.json").replace(args.output / "scene.json")
     print(json.dumps(record, indent=2))
-
-
-if __name__ == "__main__":
-    main()
