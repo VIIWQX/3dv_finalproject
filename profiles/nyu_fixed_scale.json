@@ -1,0 +1,8 @@
+{
+  "metric_scale": 0.7445476620722609,
+  "training_frames": 795,
+  "training_scenes": 249,
+  "model": "depth-anything-v2-metric-small-indoor.onnx",
+  "model_sha256": "50dbcac7a6d667e365a3ceffdf51cc497aa5e06b6d2c1d5824c252640fbf5bf3",
+  "aggregation": "median log ground-truth-to-prediction ratio, balanced by scene"
+}

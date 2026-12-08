@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+/data/
+/weights/
+/outputs/
+/logs/
+/release/
+/presentation/
+*.onnx
+*.glb
+*.mp4
+*.pptx
+*.zip

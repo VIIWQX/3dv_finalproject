@@ -1,0 +1,52 @@
+{
+  "total_downloaded_bytes": 5217130036,
+  "tum": [
+    {
+      "file": "data/rgbd_dataset_freiburg1_room.tgz",
+      "source": "https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg1/rgbd_dataset_freiburg1_room.tgz",
+      "bytes": 782381450,
+      "sha256": "5ace47a1d2e53696bc939a84999293a04a7226958e848a609666691fd3cc38da",
+      "gzip_check": "passed"
+    },
+    {
+      "file": "data/rgbd_dataset_freiburg2_desk.tgz",
+      "source": "https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg2/rgbd_dataset_freiburg2_desk.tgz",
+      "bytes": 1893351095,
+      "sha256": "1a0756d72510a26e26e2a02bf0b6c69c2796619fca531e176fc2e5110173807c",
+      "gzip_check": "passed"
+    },
+    {
+      "file": "data/rgbd_dataset_freiburg3_long_office_household.tgz",
+      "source": "https://cvg.cit.tum.de/rgbd/dataset/freiburg3/rgbd_dataset_freiburg3_long_office_household.tgz",
+      "bytes": 1483556251,
+      "sha256": "c7cd8e1afb87c80e5744a356214819b110fa09b4744fa4ba0cc2382f9ba59e9c",
+      "gzip_check": "passed"
+    }
+  ],
+  "nyu_depth_v2": {
+    "name": "NYU Depth V2 labeled split",
+    "source": "https://huggingface.co/datasets/dronefreak/NYUv2/tree/2b4471db5a52a26f2b6e36d1b980dd270b0f97cf/data",
+    "compressed_bytes": 1057841240,
+    "frames": 1449,
+    "files": [
+      {
+        "file": "data/nyuv2_test.parquet",
+        "bytes": 476805827,
+        "frames": 654,
+        "sha256": "9b65aabfb004bd80e0de16b1b9d5fa21a2907ada17730c8988919fef6381e258"
+      },
+      {
+        "file": "data/nyuv2_train-00000-of-00002.parquet",
+        "bytes": 289458722,
+        "frames": 398,
+        "sha256": "2a4345f188a7dbcef6df61d6688025aab0202c6566c6ec2d0bd2df69d651c876"
+      },
+      {
+        "file": "data/nyuv2_train-00001-of-00002.parquet",
+        "bytes": 291576691,
+        "frames": 397,
+        "sha256": "25515bceba1e2e282fbb51e924ae7f48173abf1de50d8304916d5cb6683037b6"
+      }
+    ]
+  }
+}
